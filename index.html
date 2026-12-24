@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alarme maison</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --fond: #f3f4f2; --encre: #1b211f; --doux: #5b6562; --trait: #d3d8d5; --champ: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fond: #141817; --encre: #e8ecea; --doux: #9aa5a1; --trait: #2f3735; --champ: #1d2321; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; background: var(--fond); color: var(--encre); font: 17px/1.45 system-ui, sans-serif; }
+  .bloc { max-width: 34rem; margin: 0 auto; padding: 0 1.25rem; }
+
+  /* Le bandeau du haut dit l'état d'un coup d'oeil */
+  .etat { --teinte: #4b5653; background: var(--teinte); color: #fff; padding: calc(2.5rem + env(safe-area-inset-top)) 0 1.5rem; }
+  .etat[data-etat="sortie"], .etat[data-etat="entree"], .etat[data-etat="verification"] { --teinte: #94500a; }
+  .etat[data-etat="surveillance"] { --teinte: #0f5c4a; }
+  .etat[data-etat="sirene"] { --teinte: #b0201c; }
+  .etat[data-etat="perdu"] { --teinte: #33393b; }
+  h1 { margin: 0; font-size: clamp(2rem, 9vw, 2.9rem); line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; }
+  .detail { margin: .6rem 0 1.75rem; min-height: 2.9em; font-variant-numeric: tabular-nums; }
+
+  button { font: inherit; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  .principal { width: 100%; min-height: 4rem; border: 0; border-radius: 12px; background: #fff; color: #17201d; font-size: 1.2rem; font-weight: 650; }
+  .second { min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--trait); border-radius: 10px; background: transparent; color: inherit; }
+
+  h2 { margin: 2rem 0 .25rem; font-size: 1.05rem; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; justify-content: space-between; gap: 1rem; padding: .65rem 0; border-bottom: 1px solid var(--trait); }
+  li time { flex: none; color: var(--doux); font-size: .92rem; }
+  li small { display: block; color: var(--doux); font-size: .92rem; }
+  .liaison { color: var(--doux); margin: .25rem 0 .9rem; }
+  .boutons { display: flex; flex-wrap: wrap; gap: .75rem; }
+  main { padding-bottom: 2.5rem; }
+  input[type=file] { padding: .7rem 1rem; min-width: 0; }
+
+  form { padding-top: 12vh; padding-bottom: 2.5rem; }
+  #serveurMqtt input { margin-bottom: 1rem; }
+  .case { display: flex; align-items: center; gap: .6rem; margin: 1rem 0 0; }
+  .case input { width: 1.3rem; min-height: 1.3rem; }
+  form h1 { margin-bottom: 1.5rem; }
+  label { display: block; margin-bottom: .4rem; }
+  input { width: 100%; min-height: 3.25rem; padding: 0 1rem; border: 1px solid var(--doux); border-radius: 10px; background: var(--champ); color: inherit; font: inherit; }
+  form .principal { margin-top: 1rem; background: #0f5c4a; color: #fff; }
+  .erreur { min-height: 1.5em; margin: .6rem 0 0; }
+</style>
+</head>
+<body>
+
+<form id="connexion" class="bloc" hidden>
+  <h1>Alarme maison</h1>
+  <div id="serveurMqtt" hidden>
+    <label for="mqServeur">Serveur MQTT</label>
+    <input id="mqServeur" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="mqUtilisateur">Utilisateur MQTT</label>
+    <input id="mqUtilisateur" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="mqPasse">Mot de passe MQTT</label>
+    <input id="mqPasse" type="password">
+    <label for="mqSujet">Sujet</label>
+    <input id="mqSujet" value="alarme" autocapitalize="none" autocorrect="off" spellcheck="false">
+  </div>
+  <label for="code">Mot de passe de l'alarme</label>
+  <input id="code" type="password" autocomplete="current-password" required>
+  <label class="case" id="garder" hidden><input id="rester" type="checkbox" checked> Rester connecté sur cet appareil</label>
+  <p class="erreur" id="erreur" role="alert"></p>
+  <button class="principal">Se connecter</button>
+</form>
+
+<main id="tableau" hidden>
+  <section class="etat" id="etat">
+    <div class="bloc">
+      <h1 id="titre" aria-live="polite"></h1>
+      <p class="detail" id="detail"></p>
+      <button class="principal" id="action"></button>
+    </div>
+  </section>
+  <div class="bloc">
+    <h2>Derniers événements</h2>
+    <ol id="journal"></ol>
+    <h2>Notifications</h2>
+    <p class="liaison" id="ntfy"></p>
+    <div class="boutons">
+      <button class="second" id="essai">Envoyer un essai</button>
+    </div>
+    <div id="maj">
+    <h2>Mise à jour du programme</h2>
+    <p class="liaison" id="version"></p>
+    <label for="fichier">Fichier alarmeV2.ino.bin</label>
+    <input id="fichier" type="file" accept=".bin">
+    <p class="liaison" id="suivi" role="status"></p>
+    <div class="boutons">
+      <button class="second" id="envoyer">Installer ce programme</button>
+    </div>
+    </div>
+    <h2 id="titreAcces"></h2>
+    <div class="boutons">
+      <button class="second" id="quitter">Se déconnecter</button>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+// Servie par l'ESP32, la page lui parle directement. Hébergée sur internet (https),
+// elle passe par le serveur MQTT, avec des messages chiffrés : voir internet.ino.
+const distant = location.protocol === "https:" || location.search === "?distant";
+const TEXTES = {
+  arret:        ["Alarme arrêtée", "La maison n'est pas surveillée."],
+  sortie:       ["Mise en marche", "La surveillance commence dans %."],
+  surveillance: ["Maison surveillée", "Aucun mouvement en ce moment."],
+  verification: ["Mouvement détecté", "Vérification en cours."],
+  entree:       ["Détection confirmée", "La sirène se déclenche dans %."],
+  sirene:       ["Sirène en marche", "Elle s'arrête seule dans %."]
+};
+const NTFY = {
+  desactive: "Désactivées : choisis un sujet ntfy dans config.h.",
+  rien: "Aucun envoi depuis le démarrage.",
+  en_cours: "Envoi en cours.",
+  ok: "Le dernier message est bien parti.",
+  echec: "Le dernier envoi a échoué. Vérifie internet et le sujet ntfy."
+};
+const MAJ = {
+  en_marche: "Arrête d'abord l'alarme.",
+  fichier: "Ce fichier n'est pas un programme valide pour l'alarme. Rien n'a changé.",
+  ecriture: "L'ESP32 n'a pas pu préparer la mise à jour. Rien n'a changé.",
+  coupure: "L'envoi a été coupé. Rien n'a changé, tu peux recommencer."
+};
+let dernier = null, recuA = 0, occupe = false, envoi = false, minuterie;
+
+function duree(s) {
+  const texte = s >= 60 ? Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s" : s + " s";
+  return texte.replaceAll(" ", "\u00a0");  // espaces insécables
+}
+function ilYA(s) {
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return "il y a " + Math.floor(s / 60) + " min";
+  if (s < 86400) return "il y a " + Math.floor(s / 3600) + " h";
+  return "il y a " + Math.floor(s / 86400) + " j";
+}
+function ecrire(id, texte) { if ($(id).textContent !== texte) $(id).textContent = texte; }
+
+function voirConnexion() {
+  clearTimeout(minuterie);
+  dernier = null;
+  $("tableau").hidden = true;
+  $("connexion").hidden = false;
+}
+
+function afficher() {
+  if (!dernier) {
+    if (distant && client) attendreReponse();
+    return;
+  }
+  const passe = Math.floor((Date.now() - recuA) / 1000);
+  const perdu = passe > (distant ? 15 : 10) && !envoi;
+  $("etat").dataset.etat = perdu ? "perdu" : dernier.etat;
+  if (perdu) {
+    ecrire("titre", "Alarme injoignable");
+    ecrire("detail", "Dernier état connu il y a " + duree(passe) + " : " + TEXTES[dernier.etat][0].toLowerCase() + ".");
+  } else {
+    const [titre, detail] = TEXTES[dernier.etat];
+    ecrire("titre", titre);
+    ecrire("detail", detail.replace("%", duree(Math.max(0, dernier.reste - passe))));
+  }
+  ecrire("action", dernier.etat === "arret" ? "Mettre en marche" : "Arrêter l'alarme");
+  $("action").disabled = occupe || perdu;
+  $("envoyer").disabled = occupe || perdu || dernier.etat !== "arret";
+}
+
+function recevoir(donnees) {
+  dernier = donnees;
+  recuA = Date.now();
+  $("connexion").hidden = true;
+  $("tableau").hidden = false;
+  $("journal").replaceChildren(...donnees.journal.map(l => {
+    const li = document.createElement("li"), texte = document.createElement("span"), quand = document.createElement("time");
+    texte.textContent = l.texte;
+    if (l.origine) {
+      const o = document.createElement("small");
+      o.textContent = "Par : " + l.origine;
+      texte.append(o);
+    }
+    quand.textContent = ilYA(l.age);
+    li.append(texte, quand);
+    return li;
+  }));
+  ecrire("ntfy", NTFY[donnees.ntfy]);
+  ecrire("version", "Programme installé, compilé le : " + donnees.version + (donnees.etat === "arret" ? "" : ". Arrête l'alarme pour le changer."));
+  $("essai").disabled = donnees.ntfy === "desactive";
+  afficher();
+}
+
+async function appeler(chemin, options = {}) {
+  const r = await fetch(chemin, { ...options, signal: AbortSignal.timeout(8000) });
+  if (r.status === 401) { voirConnexion(); return; }
+  if (!r.ok) throw new Error(r.status);
+  recevoir(await r.json());
+}
+
+async function actualiser() {
+  clearTimeout(minuterie);
+  if (distant) return;
+  try { if (!occupe) await appeler("/api/etat"); } catch (e) { afficher(); }
+  if ($("connexion").hidden) minuterie = setTimeout(actualiser, 2000);
+}
+
+async function commander(ordre) {
+  occupe = true;
+  afficher();
+  let rate = false;
+  try { await (distant ? commanderDistant(ordre) : appeler("/api/" + ordre, { method: "POST" })); } catch (e) { rate = true; }
+  occupe = false;
+  afficher();
+  if (rate) $("detail").textContent = "La commande n'a pas abouti. Vérifie l'état puis réessaie.";
+}
+
+// ---------- Accès par internet ----------
+let client = null, acces = null, cle = null, defi = "", monPing = "", debutAttente = 0, faits = {};
+const octets = t => new TextEncoder().encode(t);
+const hasard = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), o => o.toString(16).padStart(2, "0")).join("");
+
+function chargerMqttJs() {
+  if (window.mqtt) return Promise.resolve();
+  return new Promise((ok, non) => {
+    const s = document.createElement("script");
+    s.src = "mqtt.min.js";
+    s.onload = ok;
+    s.onerror = () => non(new Error("mqtt.min.js"));
+    document.head.append(s);
+  });
+}
+
+async function calculerCle(code, sujet) {
+  const base = await crypto.subtle.importKey("raw", octets(code), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: octets(sujet), iterations: 20000 },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+function attendreReponse() {
+  const muet = Date.now() - debutAttente > 15000;
+  $("tableau").hidden = false;
+  $("connexion").hidden = true;
+  $("etat").dataset.etat = "perdu";
+  ecrire("titre", muet ? "Alarme injoignable" : "Connexion à l'alarme");
+  ecrire("detail", muet ? "Elle ne répond pas. Vérifie le wifi de la maison et le sujet MQTT." : "Un instant.");
+  ecrire("action", "Mettre en marche");
+  $("action").disabled = $("essai").disabled = true;
+}
+
+function echecDistant(texte) {
+  quitterDistant();
+  voirConnexion();
+  $("erreur").textContent = texte;
+}
+
+function quitterDistant() {
+  if (client) client.end(true);
+  client = cle = null;
+  defi = "";
+}
+
+function demanderEtat() {
+  if (!client || !client.connected || document.hidden) return;
+  monPing = hasard();
+  client.publish(acces.sujet + "/ping", monPing);
+}
+
+async function ouvrirDistant(a) {
+  quitterDistant();
+  acces = a;
+  try {
+    await chargerMqttJs();
+    cle = await calculerCle(a.code, a.sujet);
+  } catch (e) {
+    return echecDistant("La page n'a pas pu se préparer. Vérifie que mqtt.min.js est à côté de index.html.");
+  }
+  debutAttente = Date.now();
+  const adresse = a.serveur.includes("://") ? a.serveur : "wss://" + a.serveur + ":8084/mqtt";
+  client = mqtt.connect(adresse, { username: a.utilisateur, password: a.passe, clientId: "alarme-page-" + hasard(),
+                                   reconnectPeriod: 3000, connectTimeout: 10000 });
+  client.on("connect", () => client.subscribe(a.sujet + "/etat", e => {
+    if (e) return echecDistant("Le serveur MQTT refuse le sujet " + a.sujet + ".");
+    demanderEtat();
+  }));
+  client.on("message", (sujet, paquet) => lireDistant(paquet));
+  client.on("error", e => {
+    if (e.code === 4 || e.code === 5 || e.code === 134 || e.code === 135) echecDistant("Identifiants MQTT refusés.");
+  });
+  afficher();
+}
+
+async function lireDistant(paquet) {
+  const maCle = cle;
+  let donnees;
+  try {
+    const clair = await crypto.subtle.decrypt({ name: "AES-GCM", iv: paquet.slice(0, 12), additionalData: octets("etat") }, maCle, paquet.slice(12));
+    donnees = JSON.parse(new TextDecoder().decode(clair));
+  } catch (e) {
+    if (maCle && maCle === cle && !dernier) echecDistant("Mot de passe de l'alarme incorrect.");
+    return;
+  }
+  // Une réponse à notre propre demande, plus récente que la précédente :
+  // ce n'est pas un ancien message renvoyé par quelqu'un
+  if (maCle !== cle || (donnees.ping !== monPing && !faits[donnees.fait])) return;
+  if (dernier && donnees.ping === dernier.ping && donnees.instant <= dernier.instant) return;
+  if ($("rester").checked) localStorage.setItem("alarme", JSON.stringify(acces));
+  $("code").value = $("mqPasse").value = "";
+  defi = donnees.defi;
+  recevoir(donnees);
+  if (faits[donnees.fait]) { faits[donnees.fait](); delete faits[donnees.fait]; }
+}
+
+async function commanderDistant(ordre) {
+  const id = hasard(), iv = crypto.getRandomValues(new Uint8Array(12));
+  const texte = octets(id + " " + (ordre === "test-ntfy" ? "essai" : ordre));
+  const chiffre = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: octets(defi) }, cle, texte));
+  const paquet = new Uint8Array(12 + chiffre.length);
+  paquet.set(iv);
+  paquet.set(chiffre, 12);
+  if (!client.connected) throw new Error("hors ligne");
+  await new Promise((ok, non) => {
+    faits[id] = ok;
+    setTimeout(() => { delete faits[id]; non(new Error("sans réponse")); }, 8000);
+    client.publish(acces.sujet + "/cmd", paquet);
+  });
+}
+
+$("action").onclick = () => commander(dernier.etat === "arret" ? "armer" : "arreter");
+$("essai").onclick = () => commander("test-ntfy");
+$("quitter").onclick = async () => {
+  if (distant) {
+    localStorage.removeItem("alarme");
+    quitterDistant();
+    return voirConnexion();
+  }
+  try { await fetch("/api/deconnexion", { method: "POST" }); voirConnexion(); } catch (e) { afficher(); }
+};
+$("connexion").onsubmit = async e => {
+  e.preventDefault();
+  $("erreur").textContent = "";
+  if (distant) {
+    const acces = { serveur: $("mqServeur").value.trim(), utilisateur: $("mqUtilisateur").value.trim(),
+                    passe: $("mqPasse").value, sujet: $("mqSujet").value.trim(), code: $("code").value };
+    if (Object.values(acces).some(v => !v)) return $("erreur").textContent = "Remplis toutes les cases.";
+    return ouvrirDistant(acces);
+  }
+  try {
+    const r = await fetch("/api/connexion", { method: "POST", body: new URLSearchParams({ code: $("code").value }) });
+    if (r.ok) { $("code").value = ""; $("connexion").hidden = true; return actualiser(); }
+    $("erreur").textContent = r.status === 429 ? "Trop d'essais. Attends une minute." : "Mot de passe incorrect.";
+  } catch (err) {
+    $("erreur").textContent = "L'alarme ne répond pas.";
+  }
+};
+
+function suivi(texte) { ecrire("suivi", texte); }
+$("envoyer").onclick = () => {
+  const f = $("fichier").files[0];
+  if (!f) return suivi("Choisis d'abord le fichier.");
+  if (/bootloader|partitions|merged/.test(f.name) || f.size < 300000) return suivi("Mauvais fichier : prends celui qui finit par .ino.bin.");
+  const corps = new FormData(), r = new XMLHttpRequest();
+  corps.append("programme", f);
+  occupe = envoi = true;
+  afficher();
+  const fin = texte => { occupe = envoi = false; recuA = Date.now(); suivi(texte); afficher(); };
+  r.upload.onprogress = e => suivi(e.loaded < e.total ? "Envoi : " + Math.floor(100 * e.loaded / e.total) + " %" : "Vérification du programme.");
+  r.onload = () => {
+    if (r.status === 200) return fin("Programme installé, l'alarme redémarre. Reconnecte-toi dans une minute.");
+    let code = "";
+    try { code = JSON.parse(r.responseText).erreur; } catch (e) {}
+    fin(r.status === 401 ? "Reconnecte-toi puis recommence." : MAJ[code] || "La mise à jour a échoué. Rien n'a changé.");
+  };
+  r.onerror = () => fin(MAJ.coupure);
+  r.open("POST", "/api/programme");
+  r.send(corps);
+};
+
+setInterval(afficher, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && $("connexion").hidden) distant ? demanderEtat() : actualiser(); });
+
+$("maj").hidden = distant;
+ecrire("titreAcces", distant ? "Connecté par internet" : "Connecté à la maison");
+if (distant) {
+  $("serveurMqtt").hidden = $("garder").hidden = false;
+  setInterval(demanderEtat, 4000);
+  const garde = JSON.parse(localStorage.getItem("alarme") || "null");
+  if (garde) {
+    $("mqServeur").value = garde.serveur;
+    $("mqUtilisateur").value = garde.utilisateur;
+    $("mqSujet").value = garde.sujet;
+    ouvrirDistant(garde);
+  } else {
+    voirConnexion();
+  }
+} else {
+  actualiser();
+}
+</script>
+</body>
+</html>
