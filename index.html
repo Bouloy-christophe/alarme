@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Alarme maison</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="icone-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Alarme">
+<meta name="theme-color" content="#0f5c4a">
 <style>
   :root { color-scheme: light dark; --fond: #f3f4f2; --encre: #1b211f; --doux: #5b6562; --trait: #d3d8d5; --champ: #fff; }
   @media (prefers-color-scheme: dark) {
@@ -89,6 +93,8 @@
       <button class="second" id="essai">Envoyer un essai</button>
     </div>
     <div id="maj">
+    <h2>Touche cachée</h2>
+    <p class="liaison" id="touche"></p>
     <h2>Mise à jour du programme</h2>
     <p class="liaison" id="version"></p>
     <label for="fichier">Fichier alarmeV2.ino.bin</label>
@@ -192,6 +198,8 @@ function recevoir(donnees) {
   }));
   ecrire("ntfy", NTFY[donnees.ntfy]);
   ecrire("version", "Programme installé, compilé le : " + donnees.version + (donnees.etat === "arret" ? "" : ". Arrête l'alarme pour le changer."));
+  if (donnees.touche) ecrire("touche", (donnees.touche.active ? "Touchée" : "Non touchée") + ". Valeur : " + donnees.touche.valeur +
+    ", au repos : " + donnees.touche.repos + ", touchée en dessous de : " + donnees.touche.seuil + ". Pour essayer, garde le doigt dessus 5 secondes.");
   $("essai").disabled = donnees.ntfy === "desactive";
   afficher();
 }
